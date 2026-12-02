@@ -13,11 +13,13 @@ public partial class App : Application
         if (e.Args is ["--self-test", var screenshot])
         {
             var failed = 0;
+            var testProfile = Path.GetFullPath(screenshot) + "." + Guid.NewGuid().ToString("N") + ".profile.json";
             try
             {
                 SelfTest.Run();
-                var window = new MainWindow();
+                var window = new MainWindow(testProfile);
                 window.VerifyControls();
+                window.VerifySavedRainbow();
                 var content = (FrameworkElement)window.Content;
                 content.Measure(new Size(900, 680));
                 content.Arrange(new Rect(0, 0, 900, 680));
@@ -33,6 +35,10 @@ public partial class App : Application
             {
                 File.WriteAllText(screenshot + ".error.txt", error.ToString());
                 failed = 1;
+            }
+            finally
+            {
+                File.Delete(testProfile);
             }
             Shutdown(failed);
             return;

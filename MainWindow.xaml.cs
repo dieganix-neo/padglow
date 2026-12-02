@@ -17,6 +17,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly SolidColorBrush light = new();
+    private readonly string profilePath;
     private List<ControllerChoice> choices = [];
     private HidConnection? connection;
     private HidConnection? writing;
@@ -30,8 +31,11 @@ public partial class MainWindow : Window
     private double retryAfter;
     private bool scanned, scanning, replacingChoices, syncing, ready, closing;
 
-    public MainWindow()
+    public MainWindow() : this(DefaultProfile.UserPath) { }
+
+    internal MainWindow(string profilePath)
     {
+        this.profilePath = profilePath;
         InitializeComponent();
         ControllerPicker.ItemsSource = new[] { disconnected };
         ControllerPicker.SelectedIndex = 0;
@@ -39,9 +43,42 @@ public partial class MainWindow : Window
         FrameSwatch.Fill = light;
         ready = true;
         SetColour(colour, updatePicker: true);
+        ApplySavedProfile();
         UpdateSettings();
         Draw(Lighting.Frame(mode, colour, Brightness.Value / 100, phase));
         timer.Tick += Tick;
+    }
+
+    private void ApplySavedProfile()
+    {
+        if (DefaultProfile.Load(profilePath) is not { } profile || !Rgb.TryParse(profile.Colour, out var savedColour))
+            return;
+
+        SetColour(savedColour, updatePicker: true);
+        Brightness.Value = profile.Brightness;
+        Speed.Value = profile.CycleTime * 10;
+        var button = profile.Effect switch
+        {
+            LightEffect.Rainbow => RainbowMode,
+            LightEffect.Fade => FadeMode,
+            LightEffect.Off => OffMode,
+            _ => SolidMode
+        };
+        button.IsChecked = true;
+        ProfileStatus.Text = $"Default profile · {profile.Effect}";
+    }
+
+    private void SaveDefaultClicked(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            new DefaultProfile(mode, colour.Hex, Brightness.Value, Speed.Value / 10).Save(profilePath);
+            ProfileStatus.Text = $"{mode} saved as default";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ProfileStatus.Text = "Couldn’t save the default profile. Try again.";
+        }
     }
 
     private void WindowLoaded(object sender, RoutedEventArgs e)
@@ -301,6 +338,24 @@ public partial class MainWindow : Window
         Brightness.Value = 100;
         SetColour(new Rgb(173, 140, 255), updatePicker: true);
         Draw(colour);
+    }
+
+    internal void VerifySavedRainbow()
+    {
+        RainbowMode.IsChecked = true;
+        Brightness.Value = 72;
+        Speed.Value = 35;
+        SaveDefaultButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (ProfileStatus.Text != "Rainbow saved as default")
+            throw new InvalidOperationException("The Rainbow profile was not saved.");
+
+        var restarted = new MainWindow(profilePath);
+        if (restarted.mode != LightEffect.Rainbow || restarted.RainbowMode.IsChecked != true ||
+            restarted.Brightness.Value != 72 || restarted.Speed.Value != 35 || restarted.colour != colour)
+            throw new InvalidOperationException("The saved Rainbow profile was not restored.");
+
+        RainbowMode.IsChecked = true;
+        Draw(Lighting.Frame(mode, colour, Brightness.Value / 100, 0.55));
     }
 
     private sealed record ControllerChoice(Controller? Device, string Label);
